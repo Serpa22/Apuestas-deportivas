@@ -3,7 +3,7 @@ import { all, chunk, db, getJson, getSettings, haversine, hoursTo, q, round } fr
 import type { TeamRow } from "./lib.ts";
 import { aiDelta, capAdjustments, clampP, DEFAULT_PARAMS, devig, effProb, eloDiffFromProb, eloMarketProb, evFromMatrix, kelly, lambdas, median, probFromMatrix, scoreMatrix, SPORT, stakePct } from "./model.ts";
 import type { Params, Team } from "./model.ts";
-import { label } from "./labels.ts";
+import { esNum, label } from "./labels.ts";
 import { aiEnabled, ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, askJson } from "./ai.ts";
 
 const CITY: Record<string, string> = {
@@ -198,12 +198,12 @@ async function analyzeMatch(m: any, league: any, teams: Map<number, TeamRow>, se
     const names = sport === "football" ? ["Media de la liga y ventaja de campo", "Ataque y defensa de ambos equipos", "Diferencia de Elo", "Forma reciente", "Descanso entre partidos"] : ["Punto de partida (equipos igualados)", "Diferencia de Elo y ventaja de campo"];
     const details = sport === "football" ? [`Goles medios de ${league.name}: ${mu.h.toFixed(2)} local, ${mu.a.toFixed(2)} visitante`, `Ataque/defensa: ${home.name} ${H.att.toFixed(2)}/${H.def.toFixed(2)} · ${away.name} ${A.att.toFixed(2)}/${A.def.toFixed(2)} (1 = media)`, `Elo ${Math.round(H.elo)} vs ${Math.round(A.elo)}`, `Rendimiento sobre lo esperado en los últimos 5: ${home.name} ${(H.form.reduce((s, x) => s + x, 0) / (H.form.length || 1)).toFixed(2)}, ${away.name} ${(A.form.reduce((s, x) => s + x, 0) / (A.form.length || 1)).toFixed(2)}`, `Días de descanso: ${ctx.rest_home ?? "?"} local, ${ctx.rest_away ?? "?"} visitante`] : ["", `Elo ${Math.round(H.elo)} vs ${Math.round(A.elo)}`];
     const fac: any[] = c.steps.map((s, i) => ({ layer: "quant", name: names[i], delta_pp: round((i ? s - c.steps[i - 1] : s) * 100, 2), detail: details[i], sort: i }));
-    fac.push({ layer: "mercado", name: "Ajuste hacia el consenso del mercado", delta_pp: round((c.blend - c.pq) * 100, 2), detail: `Mezcla ${Math.round(shrink * 100)} % mercado (${pc(c.pm!)} sin margen, ${c.books} casas) y ${Math.round((1 - shrink) * 100)} % modelo (${pc(c.pq)})`, sort: 10 });
+    fac.push({ layer: "mercado", name: "Ajuste hacia el consenso del mercado", delta_pp: round((c.blend - c.pq) * 100, 2), detail: esNum(`Mezcla ${Math.round(shrink * 100)} % mercado (${pc(c.pm!)} sin margen, ${c.books} casas) y ${Math.round((1 - shrink) * 100)} % modelo (${pc(c.pq)})`), sort: 10 });
     factorsIA.forEach((f, i) => { if (c.deltas[i]) fac.push({ layer: "ia", name: f.name, delta_pp: c.deltas[i], detail: f.reason, source_name: f.source_name ?? (aiRes ? null : "reglas (sin IA)"), source_url: f.source_url, sort: 20 + i }); });
     const explanation = pick?.explanation ?? `El modelo estima un ${pc(c.pq)} para «${c.label}»; el mercado, quitando el margen, un ${pc(c.pm!)}. Combinando ambos${factorsIA.length ? " y aplicando los ajustes por noticias" : ""} queda en ${pc(c.pf)}. La mejor cuota (${c.price} en ${c.book}) implica un ${pc(1 / c.price)}, así que el valor esperado es ${(c.ev * 100).toFixed(1)} % por euro apostado.`;
     const row = { match_id: m.id, market: c.market, selection: c.sel, line: c.line, label: c.label, price: c.price, bookmaker: c.book, p_quant: round(c.pq, 4), p_final: round(c.pf, 4), p_implied: round(c.pm!, 4), edge: round(c.pf - c.pm!, 4), ev: round(c.ev, 4),
-      confidence: c.level, confidence_score: Math.round(c.conf), kelly: round(kelly(c.pf, c.price), 4), stake_pct: round(pct, 4), stake_amount: round(bankroll * pct, 2), phase, explanation,
-      risks: pick?.risks?.length >= 2 ? pick.risks : templateRisks(c, home, away, validated, signals), ai_model: aiRes?.model ?? null, updated_at: new Date().toISOString(), ...(prev && prev.status === "registrada" ? {} : { status: "activa" }) };
+      confidence: c.level, confidence_score: Math.round(c.conf), kelly: round(kelly(c.pf, c.price), 4), stake_pct: round(pct, 4), stake_amount: round(bankroll * pct, 2), phase, explanation: pick?.explanation ? explanation : esNum(explanation),
+      risks: pick?.risks?.length >= 2 ? pick.risks : templateRisks(c, home, away, validated, signals).map(esNum), ai_model: aiRes?.model ?? null, updated_at: new Date().toISOString(), ...(prev && prev.status === "registrada" ? {} : { status: "activa" }) };
     const id = prev ? (await q(db.from("ots").update(row).eq("id", prev.id)), prev.id) : (await q<any[]>(db.from("ots").insert(row).select("id")))[0].id;
     await q(db.from("ot_factors").delete().eq("ot_id", id)); await q(db.from("ot_factors").insert(fac.map((f) => ({ ...f, ot_id: id }))));
   }

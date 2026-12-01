@@ -241,9 +241,17 @@ dialog form{display:grid;gap:14px}
 <dialog id="dlg"></dialog>
 <div id="toasts" role="status" aria-live="polite"></div>
 
-<script src="vendor/echarts.min.js"></script>
-<script src="vendor/supabase.js"></script>
 <script>
+// Librerías: copia local con versión fija (vendor/) y, si no está desplegada, el mismo archivo desde CDN verificado con hash de integridad.
+const lib = (local, cdn, sri) => new Promise((ok, ko) => {
+  const add = (src, integrity, fail) => { const s = document.createElement('script'); s.src = src; if (integrity) { s.integrity = integrity; s.crossOrigin = 'anonymous'; } s.onload = ok; s.onerror = fail; document.head.append(s); };
+  add(local, null, () => add(cdn, sri, ko));
+});
+Promise.all([
+  lib('vendor/echarts.min.js', 'https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js', 'sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss'),
+  lib('vendor/supabase.js', 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js', 'sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV'),
+]).then(main, () => { document.getElementById('authErr').textContent = 'No se pudieron cargar las librerías. Recarga la página.'; });
+function main() {
 'use strict';
 // ───────────── configuración (clave pública: los secretos viven en Supabase) ─────────────
 const SB_URL = 'https://mkjthfjzaojmloboyehx.supabase.co', SB_KEY = 'sb_publishable_tFgnLCrXfLdp072_kXWEkA_0QnPS0Y5';
@@ -798,6 +806,7 @@ $('#authForm').addEventListener('submit', async (e) => {
   try { const r = await edge('setup_status'); if (!r.has_user) { setupMode = true; $('#authTitle').textContent = 'Crea tu cuenta'; $('#authSub').textContent = 'Primer acceso: este será el único usuario de EdgeLab.'; $('#authBtn').textContent = 'Crear cuenta y entrar'; $('[name=password]').autocomplete = 'new-password'; } } catch {}
 })();
 
+}
 </script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // EdgeLab · datos de demostración (constructor puro y determinista; ids ≥ 9 000 000, is_demo = true)
-import { label } from "./labels.ts";
+import { esNum, label } from "./labels.ts";
 import { scoreObs, statusOf, outcome } from "./model.ts";
 
 export const DEMO_ID = 9_000_000;
@@ -129,5 +129,7 @@ export function buildDemo(leagues: L[], teamsByLeague: Record<number, T[]>, now 
     out.bets.push({ id: nid(), ot_id: o.id, match_id: m.id, placed_at: iso(now - 3 * 36e5), sport: l.sport_id, league: l.name, event: names.join(" – "), market: o.market, selection: o.selection, line: o.line, label: o.label, price: o.price, stake: Math.max(5, Math.round(o.stake_amount)), bookmaker: o.bookmaker, p_final: o.p_final, ev: o.ev, status: "pendiente", is_demo: true });
     o.status = "registrada";
   }
+  for (const o of out.ots) { o.explanation = esNum(o.explanation); o.risks = o.risks.map(esNum); if (o.postmortem) o.postmortem.text = esNum(o.postmortem.text); }
+  for (const f of out.ot_factors) if (f.detail) f.detail = esNum(f.detail);
   return out;
 }
