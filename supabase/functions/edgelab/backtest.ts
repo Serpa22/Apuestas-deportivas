@@ -8,7 +8,7 @@ import type { Mu } from "./model.ts";
 const num = (s?: string) => { const x = parseFloat(s ?? ""); return isFinite(x) ? x : NaN; };
 const trio = (r: Record<string, string>, keys: string[]) => { const v = keys.map((k) => num(r[k])); return v.every((x) => x > 1) ? v : undefined; };
 
-export function seasonCodes(now = new Date(), n = 7) {
+export function seasonCodes(now = new Date(), n = 6) {
   const y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
   return Array.from({ length: n }, (_, i) => n - 1 - i).map((d) => { const a = y - d; return { start: a, code: `${String(a).slice(2)}${String(a + 1).slice(2)}` }; });
 }
@@ -32,7 +32,7 @@ export function toRows(csv: string, div: string, season: string): BtRow[] {
 /** `opts.dry` evalúa sin guardar nada (para experimentar con parámetros desde SQL). */
 export async function runBacktest(opts: { dry?: boolean; seasons?: number; params?: Record<string, number>; grid?: Record<string, number[]>; shrink?: number; thr?: number } = {}) {
   const leagues = (await q<any[]>(db.from("leagues").select("*").eq("sport_id", "football"))).filter((l) => l.uk_code);
-  const seasons = seasonCodes(new Date(), opts.seasons ?? 7), settings = await getSettings(), N = seasons.length;
+  const seasons = seasonCodes(new Date(), opts.seasons ?? 6), settings = await getSettings(), N = seasons.length;
   const files = await Promise.all(leagues.flatMap((l) => seasons.map(async (s) => {
     try { return toRows(await getText(`https://www.football-data.co.uk/mmz4281/${s.code}/${l.uk_code}.csv`, {}, 25000), l.uk_code, s.code); }
     catch (e) { return { err: `${l.uk_code} ${s.code}: ${(e as Error).message}` }; }
@@ -56,12 +56,14 @@ export async function runBacktest(opts: { dry?: boolean; seasons?: number; param
     frente_al_mercado: all_.final.logloss <= (all_.final.logloss_market ?? 0) + 0.003,
     rentabilidad: (main.roi ?? -1) > 0 && main.n >= 200,
   };
+  const base = ev.sims["baseline"], over = ev.sims["gap|5: modelo 6+ pt por encima"];
+  const adverse = !!base && !!over && over.n >= 300 && (over.roi ?? 0) < (base.roi ?? 0) - 0.02;
   const validated = Object.values(checks).every(Boolean);
   const verdict = {
-    validated, checks,
+    validated, checks, adverse,
     text: validated
       ? `Modelo validado fuera de muestra: calibración correcta (error medio ${(all_.final.ece * 100).toFixed(1)} pt) y ROI simulado ${((main.roi ?? 0) * 100).toFixed(1)} % en ${main.n} apuestas.`
-      : `Modelo NO validado todavía: ${[!checks.muestra && "muestra pequeña", !checks.calibracion && `calibración desviada (${(all_.final.ece * 100).toFixed(1)} pt)`, !checks.frente_al_mercado && "predice peor que el mercado", !checks.rentabilidad && `el ROI simulado a cuota máxima es ${main.roi == null ? "n/d" : ((main.roi) * 100).toFixed(1) + " %"} en ${main.n} apuestas`].filter(Boolean).join("; ")}. Usa stakes mínimos y trata las OT como hipótesis.`,
+      : `Modelo NO validado todavía: ${[!checks.muestra && "muestra pequeña", !checks.calibracion && `calibración desviada (${(all_.final.ece * 100).toFixed(1)} pt)`, !checks.frente_al_mercado && "predice peor que el mercado", !checks.rentabilidad && `el ROI simulado a cuota máxima es ${main.roi == null ? "n/d" : ((main.roi) * 100).toFixed(1) + " %"} en ${main.n} apuestas`].filter(Boolean).join("; ")}.${adverse ? ` Cuando el modelo ve bastante más probabilidad que el mercado, apostar habría dado ${((over.roi ?? 0) * 100).toFixed(1)} % frente al ${((base.roi ?? 0) * 100).toFixed(1)} % de apostar a todo: sus discrepancias con las casas no son una ventaja.` : ""} Las OT que solo se apoyan en esa discrepancia salen con confianza baja; trátalas como hipótesis y usa stakes mínimos.`,
   };
 
   // ── métricas ──

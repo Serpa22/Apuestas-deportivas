@@ -35,15 +35,15 @@ export function tuneLoss(rows: BtRow[], P: Params, mu0: Record<string, Mu>, from
   }
   return ll / Math.max(1, n);
 }
-export const DEFAULT_GRID: Record<string, number[]> = { k: [14, 20, 28], eloW: [0.6, 0.8, 1], alpha: [0.02, 0.04], totW: [0.4, 0.7, 1], rho: [-0.06, -0.12] };
-/** Búsqueda en rejilla: cada combinación se evalúa solo con partidos anteriores al periodo de test. */
+export const DEFAULT_GRID: Record<string, number[]> = { k: [16, 20, 26], eloW: [0.5, 0.7, 0.9], alpha: [0.02, 0.03, 0.05], totW: [0.3, 0.5, 0.7], rho: [-0.06, -0.1] };
+/** Ajuste por descenso coordenado (un parámetro cada vez), solo con partidos anteriores al periodo de test. Barato en CPU. */
 export function tune(rows: BtRow[], mu0: Record<string, Mu>, from: number, to: number, grid: Record<string, number[]> = DEFAULT_GRID, base: Partial<Params> = {}) {
-  let best: Params = { ...DEFAULT_PARAMS, ...base }, bl = Infinity, n = 0; const keys = Object.keys(grid);
-  const rec = (i: number, cur: Record<string, number>) => {
-    if (i === keys.length) { const P = { ...DEFAULT_PARAMS, ...base, ...cur } as Params, ll = tuneLoss(rows, P, mu0, from, to); n++; if (ll < bl) { bl = ll; best = P; } return; }
-    for (const v of grid[keys[i]]) rec(i + 1, { ...cur, [keys[i]]: v });
-  };
-  rec(0, {});
+  let best: Params = { ...DEFAULT_PARAMS, ...base }, bl = tuneLoss(rows, best, mu0, from, to), n = 1;
+  for (const key of Object.keys(grid)) for (const v of grid[key]) {
+    if ((best as Record<string, number>)[key] === v) continue;
+    const P = { ...best, [key]: v } as Params, ll = tuneLoss(rows, P, mu0, from, to); n++;
+    if (ll < bl) { bl = ll; best = P; }
+  }
   return { params: best, loss: bl, combos: n };
 }
 

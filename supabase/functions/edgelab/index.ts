@@ -23,7 +23,7 @@ async function seedDemo() {
   const d = buildDemo(leagues, byLeague, Date.now(), new Set(ms.map((m) => `${m.home_team_id}|${m.away_team_id}|${m.match_date}`)), Number(s.initial_bankroll));
   const counts: Record<string, number> = {};
   for (const t of ["teams", "matches", "odds_snapshots", "articles", "signals", "predictions", "ots", "ot_factors", "bets", "model_metrics"] as const) {
-    for (const c of chunk(d[t], 500)) await q(db.from(t).insert(c)); counts[t] = d[t].length;
+    for (const c of chunk(d[t], 500)) await q(db.from(t).insert(c, { defaultToNull: false }));   // columnas ausentes → valor por defecto counts[t] = d[t].length;
   }
   await setIntegration("demo", true);
   return counts;
@@ -43,14 +43,6 @@ const TASKS: Record<string, (body: any) => Promise<unknown>> = {
   backtest: (b) => runBacktest(b.opts ?? {}),
   seed_demo: seedDemo,
   clear_demo: clearDemo,
-  // huella de los fuentes desplegados, para comprobar que coinciden byte a byte con el repositorio
-  hash: async () => {
-    const out: Record<string, string> = {};
-    for (const f of ["index", "lib", "model", "bt", "backtest", "collect", "news", "ai", "analyze", "settle", "demo", "labels"]) {
-      try { const d = await crypto.subtle.digest("SHA-256", await Deno.readFile(new URL(`./${f}.ts`, import.meta.url))); out[f] = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16); } catch (e) { out[f] = `error: ${(e as Error).message}`.slice(0, 80); }
-    }
-    return out;
-  },
   status: async () => ({ keys: { anthropic: !!env("ANTHROPIC_API_KEY"), odds_api: !!env("ODDS_API_KEY"), football_data: !!env("FOOTBALL_DATA_API_KEY"), reddit: !!env("REDDIT_CLIENT_ID") && !!env("REDDIT_CLIENT_SECRET") } }),
 };
 
@@ -72,7 +64,7 @@ Deno.serve(async (req) => {
     const cron = !!secret && (await q<boolean>(db.rpc("check_cron_secret", { s: secret })));
     if (!cron) { const { data, error } = await db.auth.getUser(token); if (error || !data?.user) return json({ error: "No autorizado" }, 401); }
     const fn = TASKS[task]; if (!fn) return json({ error: `Tarea desconocida: ${task}` }, 400);
-    const run = task === "status" || task === "hash" ? null : (await q<any[]>(db.from("job_runs").insert({ task }).select("id")))[0];
+    const run = task === "status" ? null : (await q<any[]>(db.from("job_runs").insert({ task }).select("id")))[0];
     try {
       const stats = await fn(body);
       if (run) await db.from("job_runs").update({ finished_at: new Date().toISOString(), ok: true, stats }).eq("id", run.id);

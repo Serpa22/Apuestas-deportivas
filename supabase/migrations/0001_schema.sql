@@ -242,7 +242,7 @@ create table public.settings (
   daily_loss_limit numeric not null default 50,
   weekly_loss_limit numeric not null default 150,
   paused_until timestamptz,
-  market_shrink numeric not null default 0.5,
+  market_shrink numeric not null default 0.85,
   model_params jsonb not null default '{}',
   ai jsonb not null default '{"enabled":true,"volume_model":"claude-sonnet-5-5","final_model":"claude-fable-5-2"}',
   integrations jsonb not null default '{}',   -- estado de claves/cuotas de API (sin secretos)

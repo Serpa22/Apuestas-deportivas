@@ -19,11 +19,12 @@ const ORD = { baja: 0, media: 1, alta: 2 } as const;
 const pc = (p: number) => `${(p * 100).toFixed(1)} %`;
 const toTeam = (t: TeamRow): Team => ({ elo: Number(t.elo), att: Number(t.att), def: Number(t.def), n: t.matches_played, form: (t.form ?? []).map(Number) });
 
-async function geocode(t: TeamRow) {
+const ISO: Record<string, string> = { "España": "ES", "Inglaterra": "GB", "Italia": "IT", "Alemania": "DE", "Francia": "FR", "EE. UU.": "US" };
+async function geocode(t: TeamRow, country?: string) {
   if (t.lat != null || t.geo_tried || t.sport_id === "tennis") return;
   t.geo_tried = true; const city = CITY[t.name] ?? t.name.replace(/\b(FC|CF|AC|AS|SC|RC|CD|UD|VfB|VfL|Real|United|City|05|04)\b/g, "").trim();
   try {
-    const r = (await getJson<any>(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en`, {}, 8000)).results?.[0];
+    const r = (await getJson<any>(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en${country && ISO[country] ? `&countryCode=${ISO[country]}` : ""}`, {}, 8000)).results?.[0];
     if (r) { t.lat = r.latitude; t.lon = r.longitude; t.city = r.name; }
   } catch { /* sin geocodificación no hay meteo ni viaje */ }
   await db.from("teams").update({ lat: t.lat, lon: t.lon, city: t.city, geo_tried: true }).eq("id", t.id);
@@ -48,7 +49,7 @@ async function buildContext(m: any, home: TeamRow, away: TeamRow, league: any) {
   };
   [ctx.rest_home, ctx.rest_away] = await Promise.all([rest(home.id), rest(away.id)]);
   if (m.sport_id !== "tennis") {
-    await Promise.all([geocode(home), geocode(away)]);
+    await Promise.all([geocode(home, league.country), geocode(away, league.country)]);
     if (home.lat != null && away.lat != null) { ctx.travel_km = haversine({ lat: Number(home.lat), lon: Number(home.lon) }, { lat: Number(away.lat), lon: Number(away.lon) }); ctx.derby = !!home.city && home.city === away.city; }
   }
   if (m.sport_id === "football") {
@@ -84,7 +85,8 @@ function market(odds: any[]) {
     const fair: number[][] = sels.map(() => []);
     for (const [bk, b] of g) if (!bk.startsWith("Máxima") && sels.every((s) => b.has(s))) devig(sels.map((s) => b.get(s)!)).forEach((p, i) => fair[i].push(p));
     sels.forEach((sel, i) => {
-      let price = 0, book = ""; for (const [bk, b] of g) if ((b.get(sel) ?? 0) > price) { price = b.get(sel)!; book = bk; }
+      // la mejor cuota tiene que ser de una casa real: los agregados (media/máxima del mercado) no se pueden apostar
+      let price = 0, book = ""; for (const [bk, b] of g) if (!/ del mercado$/.test(bk) && (b.get(sel) ?? 0) > price) { price = b.get(sel)!; book = bk; }
       if (price > 1) out.push({ market: mk, sel, line: mk === "OU" ? Number(hl) : mk === "AH" ? (sel === "H" ? Number(hl) : -Number(hl)) : 0, price, book, books: fair[i].length, pm: fair[i].length ? median(fair[i]) : null });
     });
   }
@@ -93,6 +95,7 @@ function market(odds: any[]) {
 
 function templateRisks(c: Cand, home: TeamRow, away: TeamRow, validated: boolean, signals: any[]) {
   const r: string[] = [];
+  if (c.pm != null && c.pq - c.pm > 0.06) r.push("En el backtest, las apuestas donde el modelo veía bastante más probabilidad que el mercado perdieron más que apostar al azar: esta discrepancia es, por sí sola, una señal en contra.");
   if (c.pm != null) r.push(`El mercado le da un ${pc(c.pm)} y nuestro modelo un ${pc(c.pf)}. Cuando discrepamos de las casas, lo más frecuente es que ellas tengan información que el modelo no ve.`);
   if (!validated) r.push("El backtest todavía no demuestra que el modelo gane al mercado a largo plazo: trata el valor esperado como una hipótesis.");
   if (Math.min(home.matches_played, away.matches_played) < 15) r.push("Poco historial de alguno de los equipos: sus ratings son menos fiables.");
@@ -139,9 +142,10 @@ async function analyzeMatch(m: any, league: any, teams: Map<number, TeamRow>, se
     const deltas = capAdjustments(factors.map((f) => aiDelta(f.favors, Math.max(0, Math.min(8, Number(f.points) || 0)), x.market, x.sel)));
     const pf = clampP(blend + deltas.reduce((s, d) => s + d, 0) / 100), ev = pf * x.price - 1, gap = x.pm != null ? Math.abs(pq - x.pm) : 0.1;
     let conf = 50 + (sport === "football" && Math.min(H.n, A.n) >= 30 ? 15 : 0) - (Math.min(H.n, A.n) < 8 ? 20 : 0) + (x.books >= 5 ? 10 : x.books <= 1 ? -10 : 0)
-      + (gap < 0.04 ? 10 : gap > 0.1 ? -20 : gap > 0.07 ? -10 : 0) + (phase === "final" ? 5 : 0) + (sport === "football" ? (validated ? 10 : -10) : -15) + 10 * confAdj;
+      + (gap < 0.03 ? 10 : gap > 0.1 ? -30 : gap > 0.06 ? -15 : 0) + (phase === "final" ? 5 : 0) + (sport === "football" ? (validated ? 10 : -10) : -15) + 10 * confAdj;
     conf = Math.max(0, Math.min(100, conf));
     let level: Cand["level"] = conf < 45 ? "baja" : conf < 65 ? "media" : "alta"; if (sport !== "football" && Math.min(H.n, A.n) < 10) level = "baja";
+    if (!validated && level === "alta") level = "media";   // sin backtest favorable nunca hay confianza alta
     return { ...x, key: `${x.market}|${x.sel}|${x.line}`, label: label(x.market, x.sel, x.line, home.name, away.name, sport), pq, steps, blend, deltas, pf, ev, conf, level };
   }).filter(Boolean) as Cand[];
 
@@ -164,8 +168,8 @@ async function analyzeMatch(m: any, league: any, teams: Map<number, TeamRow>, se
   }
   if (!aiRes && signals.length) {   // sin IA: reglas deterministas sobre las señales más fuertes (una por jugador/tipo)
     const uniq = new Map<string, any>(); for (const s of signals) { const k = `${s.team_id}|${s.type}|${s.player ?? s.summary.slice(0, 30)}`; if (!uniq.has(k)) uniq.set(k, s); }
-    const factors = [...uniq.values()].map((s) => ({ s, x: Number(s.impact) * Number(s.reliability) })).filter((f) => Math.abs(f.x) >= 0.08).sort((a, b) => Math.abs(b.x) - Math.abs(a.x)).slice(0, 4)
-      .map(({ s, x }) => ({ name: `${s.type}: ${s.player ?? teams.get(s.team_id)?.name}`, favors: (s.team_id === home.id) === (x > 0) ? "home" : "away", points: round(Math.min(5, Math.abs(x) * 6), 1), reason: s.summary, source_url: s.url, source_name: s.source_name }));
+    const factors = [...uniq.values()].map((s) => ({ s, x: Number(s.impact) * Number(s.reliability) })).filter((f) => Math.abs(f.x) >= 0.08).sort((a, b) => Math.abs(b.x) - Math.abs(a.x)).slice(0, 2)   // sin IA, las reglas por palabras clave mueven poco: máx. 2 factores de 2 puntos
+      .map(({ s, x }) => ({ name: `${s.type}: ${s.player ?? teams.get(s.team_id)?.name}`, favors: (s.team_id === home.id) === (x > 0) ? "home" : "away", points: round(Math.min(2, Math.abs(x) * 4), 1), reason: s.summary, source_url: s.url, source_name: s.source_name }));
     if (factors.length) cands = build(factors, 0), ctx.rule_factors = factors;
   }
   const factorsIA: any[] = aiRes?.factors ?? ctx.rule_factors ?? [];

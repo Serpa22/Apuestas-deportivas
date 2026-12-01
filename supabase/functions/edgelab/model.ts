@@ -8,8 +8,8 @@ export type Params = {
   totW: number;   // cuánto se fía del total de goles propio frente a la media de la liga (0–1)
 };
 export const DEFAULT_PARAMS: Params = {
-  k: 20, hfa: 55, eloPerGoal: 170, eloW: 0.5, rho: -0.08,
-  alpha: 0.06, formW: 0.12, restPen: 0.08, maxGoals: 10, totW: 1,
+  k: 20, hfa: 55, eloPerGoal: 170, eloW: 0.7, rho: -0.1,
+  alpha: 0.03, formW: 0.12, restPen: 0.08, maxGoals: 10, totW: 0.5,
 };
 export type Team = { elo: number; att: number; def: number; n: number; form: number[]; last?: number };
 export const newTeam = (promoted = false): Team =>
