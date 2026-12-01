@@ -166,13 +166,8 @@ async function analyzeMatch(m: any, league: any, teams: Map<number, TeamRow>, se
       aiRes = { ...data, model, phase, at: new Date().toISOString() }; cands = build(aiRes.factors ?? [], aiRes.confidence_adjust ?? 0);
     } catch (e) { ctx.ai_error = (e as Error).message; }
   }
-  if (!aiRes && signals.length) {   // sin IA: reglas deterministas sobre las señales más fuertes (una por jugador/tipo)
-    const uniq = new Map<string, any>(); for (const s of signals) { const k = `${s.team_id}|${s.type}|${s.player ?? s.summary.slice(0, 30)}`; if (!uniq.has(k)) uniq.set(k, s); }
-    const factors = [...uniq.values()].map((s) => ({ s, x: Number(s.impact) * Number(s.reliability) })).filter((f) => Math.abs(f.x) >= 0.08).sort((a, b) => Math.abs(b.x) - Math.abs(a.x)).slice(0, 2)   // sin IA, las reglas por palabras clave mueven poco: máx. 2 factores de 2 puntos
-      .map(({ s, x }) => ({ name: `${s.type}: ${s.player ?? teams.get(s.team_id)?.name}`, favors: (s.team_id === home.id) === (x > 0) ? "home" : "away", points: round(Math.min(2, Math.abs(x) * 4), 1), reason: s.summary, source_url: s.url, source_name: s.source_name }));
-    if (factors.length) cands = build(factors, 0), ctx.rule_factors = factors;
-  }
-  const factorsIA: any[] = aiRes?.factors ?? ctx.rule_factors ?? [];
+  // Sin IA no se ajusta la probabilidad: las reglas por palabras clave solo sirven para mostrar las señales, no para crear valor.
+  const factorsIA: any[] = aiRes?.factors ?? [];
   if (aiRes) ctx.ai = aiRes;
 
   // ── resumen del partido y predicciones (para calibración) ──
