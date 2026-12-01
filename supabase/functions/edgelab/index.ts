@@ -40,7 +40,7 @@ const TASKS: Record<string, (body: any) => Promise<unknown>> = {
   news: () => collectNews(),
   analyze: (b) => analyze({ match_id: b.match_id }),
   settle: () => settle(),
-  backtest: () => runBacktest(),
+  backtest: (b) => runBacktest(b.opts ?? {}),
   seed_demo: seedDemo,
   clear_demo: clearDemo,
   // huella de los fuentes desplegados, para comprobar que coinciden byte a byte con el repositorio

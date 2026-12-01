@@ -5,10 +5,11 @@
 export type Params = {
   k: number; hfa: number; eloPerGoal: number; eloW: number; rho: number;
   alpha: number; formW: number; restPen: number; maxGoals: number;
+  totW: number;   // cuánto se fía del total de goles propio frente a la media de la liga (0–1)
 };
 export const DEFAULT_PARAMS: Params = {
   k: 20, hfa: 55, eloPerGoal: 170, eloW: 0.5, rho: -0.08,
-  alpha: 0.06, formW: 0.12, restPen: 0.08, maxGoals: 10,
+  alpha: 0.06, formW: 0.12, restPen: 0.08, maxGoals: 10, totW: 1,
 };
 export type Team = { elo: number; att: number; def: number; n: number; form: number[]; last?: number };
 export const newTeam = (promoted = false): Team =>
@@ -25,7 +26,7 @@ export function lambdas(h: Team, a: Team, mu: Mu, P: Params, ctx: Ctx = {}, upTo
   if (upTo === "base") return { lh: mu.h, la: mu.a };
   const lh0 = mu.h * h.att * a.def, la0 = mu.a * a.att * h.def;
   if (upTo === "ratings") return { lh: lh0, la: la0 };
-  const tot = lh0 + la0;
+  const w = P.totW ?? 1, tot = (mu.h + mu.a) * (1 - w) + (lh0 + la0) * w;
   let sup = (1 - P.eloW) * (lh0 - la0) + P.eloW * ((h.elo - a.elo + P.hfa) / P.eloPerGoal);
   if (upTo !== "elo") {
     sup += P.formW * (mean(h.form) - mean(a.form));

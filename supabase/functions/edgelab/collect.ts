@@ -62,7 +62,7 @@ export async function collectFixtures() {
     stats.snapshots = await saveSnapshots(snaps);
   } catch (e) { stats.errors.push(`fixtures.csv: ${(e as Error).message}`); }
   // resultados recientes desde el CSV de la temporada en curso
-  const season = seasonCodes().at(-1)!.code, since = Date.now() - 12 * 864e5;
+  const season = seasonCodes(new Date(), 1)[0].code, since = Date.now() - 12 * 864e5;
   for (const l of byDiv.values()) {
     try {
       for (const r of parseCsv(await getText(`${UK}/mmz4281/${season}/${l.uk_code}.csv`, {}, 20000))) {

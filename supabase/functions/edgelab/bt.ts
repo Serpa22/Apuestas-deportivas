@@ -19,27 +19,32 @@ function step(st: BtState, r: BtRow, P: Params, mu0: Record<string, Mu>) {
   return { h, a, mu, ctx: { restH: rest(h), restA: rest(a) }, done: () => { updateFootball(h, a, mu!, P, r.hs, r.as, r.t); st.seen.set(r.div, seen + 1); } };
 }
 
-/** Log-loss 1X2 del modelo cuantitativo en [from, to) — objetivo del ajuste de parámetros. */
+/** Log-loss (1X2 + más/menos 2,5) del modelo cuantitativo en [from, to) — objetivo del ajuste de parámetros. */
 export function tuneLoss(rows: BtRow[], P: Params, mu0: Record<string, Mu>, from: number, to: number) {
   const st: BtState = { teams: new Map(), mus: new Map(), seen: new Map() }; let ll = 0, n = 0;
   for (const r of rows) {
     if (r.t >= to) break; const s = step(st, r, P, mu0);
     if (r.t >= from) {
       const { lh, la } = lambdas(s.h, s.a, s.mu, P, s.ctx), m = scoreMatrix(lh, la, P.rho, 8); let ph = 0, pd = 0;
-      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { if (i > j) ph += m[i][j]; else if (i === j) pd += m[i][j]; }
-      const p = r.hs > r.as ? ph : r.hs === r.as ? pd : 1 - ph - pd; ll -= Math.log(Math.max(1e-6, p)); n++;
+      let po = 0;
+      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { if (i > j) ph += m[i][j]; else if (i === j) pd += m[i][j]; if (i + j > 2) po += m[i][j]; }
+      const p = r.hs > r.as ? ph : r.hs === r.as ? pd : 1 - ph - pd;
+      ll -= Math.log(Math.max(1e-6, p)) + Math.log(Math.max(1e-6, r.hs + r.as > 2 ? po : 1 - po)); n++;
     }
     s.done();
   }
   return ll / Math.max(1, n);
 }
-export function tune(rows: BtRow[], mu0: Record<string, Mu>, from: number, to: number) {
-  let best = { ...DEFAULT_PARAMS }, bl = Infinity; const grid: { p: Partial<Params>; ll: number }[] = [];
-  for (const k of [14, 20, 26]) for (const eloW of [0.3, 0.5, 0.7]) for (const alpha of [0.04, 0.07]) for (const rho of [-0.04, -0.1]) {
-    const P = { ...DEFAULT_PARAMS, k, eloW, alpha, rho }, ll = tuneLoss(rows, P, mu0, from, to);
-    grid.push({ p: { k, eloW, alpha, rho }, ll }); if (ll < bl) { bl = ll; best = P; }
-  }
-  return { params: best, loss: bl, grid };
+export const DEFAULT_GRID: Record<string, number[]> = { k: [14, 20, 28], eloW: [0.6, 0.8, 1], alpha: [0.02, 0.04], totW: [0.4, 0.7, 1], rho: [-0.06, -0.12] };
+/** Búsqueda en rejilla: cada combinación se evalúa solo con partidos anteriores al periodo de test. */
+export function tune(rows: BtRow[], mu0: Record<string, Mu>, from: number, to: number, grid: Record<string, number[]> = DEFAULT_GRID, base: Partial<Params> = {}) {
+  let best: Params = { ...DEFAULT_PARAMS, ...base }, bl = Infinity, n = 0; const keys = Object.keys(grid);
+  const rec = (i: number, cur: Record<string, number>) => {
+    if (i === keys.length) { const P = { ...DEFAULT_PARAMS, ...base, ...cur } as Params, ll = tuneLoss(rows, P, mu0, from, to); n++; if (ll < bl) { bl = ll; best = P; } return; }
+    for (const v of grid[keys[i]]) rec(i + 1, { ...cur, [keys[i]]: v });
+  };
+  rec(0, {});
+  return { params: best, loss: bl, combos: n };
 }
 
 type Sim = { n: number; profit: number; wins: number };
@@ -70,7 +75,10 @@ export function evaluate(rows: BtRow[], P: Params, mu0: Record<string, Mu>, from
           const res = outcome(g.market, sel, g.lines[i], r.hs, r.as);
           if (g.market !== "AH") { const o = res > 0 ? 1 : 0; push(g.market, pq, pf, pm[i], o); push(`${g.market}|${r.div}`, pq, pf, pm[i], o); push("all", pq, pf, pm[i], o); }
           if (price < minPrice || price > maxPrice) return;
-          const profit = res > 0 ? res * (price - 1) : res;
+          const profit = res > 0 ? res * (price - 1) : res, gap = pq - pm[i];
+          // diagnósticos: apostar a todo (línea base) y ROI según cuánto discrepa el modelo del mercado
+          add(S("baseline"), profit); add(S(`baseline|${g.market}`), profit);
+          add(S(`gap|${gap < -0.06 ? "1: modelo 6+ pt por debajo" : gap < -0.02 ? "2: 2–6 pt por debajo" : gap <= 0.02 ? "3: ±2 pt" : gap <= 0.06 ? "4: 2–6 pt por encima" : "5: modelo 6+ pt por encima"}`), profit);
           for (const thr of [0.02, 0.03, 0.05, 0.08]) if (pf * price - 1 >= thr) add(S(`thr|${thr}`), profit);
           if (pq * price - 1 >= evThr) add(S("quant_only"), profit);
           if (pf * price - 1 >= evThr) {
