@@ -23,7 +23,9 @@ async function seedDemo() {
   const d = buildDemo(leagues, byLeague, Date.now(), new Set(ms.map((m) => `${m.home_team_id}|${m.away_team_id}|${m.match_date}`)), Number(s.initial_bankroll));
   const counts: Record<string, number> = {};
   for (const t of ["teams", "matches", "odds_snapshots", "articles", "signals", "predictions", "ots", "ot_factors", "bets", "model_metrics"] as const) {
-    for (const c of chunk(d[t], 500)) await q(db.from(t).insert(c, { defaultToNull: false }));   // columnas ausentes → valor por defecto counts[t] = d[t].length;
+    // defaultToNull: false → las columnas ausentes toman su valor por defecto
+    for (const c of chunk(d[t], 500)) await q(db.from(t).insert(c, { defaultToNull: false }));
+    counts[t] = d[t].length;
   }
   await setIntegration("demo", true);
   return counts;
